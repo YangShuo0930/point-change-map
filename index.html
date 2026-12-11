@@ -1,7 +1,98 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Point Change Map</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#f3f3eb;color:#183a31;font:16px/1.5 "Segoe UI",sans-serif}main{max-width:1060px;margin:auto;padding:4vw}h1{font:clamp(42px,7vw,84px)/1.05 Georgia,serif;letter-spacing:-.05em;margin:.35em 0}p{max-width:72ch}section,details{background:white;border:1px solid #cbd5ca;padding:18px;margin:14px 0;border-radius:8px}.controls{display:flex;gap:16px;align-items:end;flex-wrap:wrap}label{display:grid;gap:5px;font-size:14px}input{width:190px;max-width:100%;padding:6px}button{background:#174838;color:white;border:0;border-radius:4px;padding:10px 16px;cursor:pointer}button:disabled{opacity:.5}canvas{width:100%;height:auto;background:#f3f6ef}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px;border-bottom:1px solid #ddd}.scroll{max-height:320px;overflow:auto}summary{cursor:pointer}#summary{font-weight:600}button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #d88e15}
-</style><main><h1>Point Change Map</h1><p>Compare two editions of a facility map. See which places appeared, disappeared or moved.</p>
-<details><summary>Compare your own GeoJSON files</summary><div class="controls"><label>Earlier point collection<input type="file" id="oldFile" accept=".json,.geojson"></label><label>Later point collection<input type="file" id="newFile" accept=".json,.geojson"></label><label>ID property (blank = feature.id)<input id="field"></label><label>Movement threshold (metres)<input id="limit" type="number" value="20" min="0" required></label><button id="run">Compare files</button></div><p>Use longitude/latitude Point features with a unique stable ID. Files are processed in your browser.</p></details>
-<section><div id="source"></div><p id="summary" role="status"></p><canvas width="900" height="360" id="map" aria-label="Coordinate plot; individual results appear in the table below"></canvas></section>
-<section><div class="controls"><button id="download">Download changes as GeoJSON</button><button id="demo">Reset demo</button></div><div class="scroll"><table><thead><tr><th>Facility ID</th><th>Change</th><th>Distance (m)</th></tr></thead><tbody id="body"></tbody></table></div></section></main><script src="diff.js"></script><script src="app.js"></script></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Compare two versions of a facility list. Review moved points and edited fields, then export CSV or GeoJSON locally.">
+  <title>Point Change Map · Compare facility inventories</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="input.js"></script>
+  <script defer src="diff.js"></script>
+  <script defer src="map.js"></script>
+  <script defer src="demo.js"></script>
+  <script defer src="demo-transit.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <a class="brand" href="./"><span class="mark" aria-hidden="true">↗</span> Point Change Map</a>
+    <a class="source-link" href="https://github.com/YangShuo0930/point-change-map">GitHub ↗</a>
+  </header>
+  <main class="workspace">
+    <aside class="setup">
+      <h1>Compare two facility lists</h1>
+      <p class="muted">Find new sites, missing records, moved points and edited fields.</p>
+      <div class="demo-controls">
+        <button type="button" class="secondary" id="demo">Facility sample</button>
+        <button type="button" class="secondary" id="transit">Singapore rail case</button>
+        <button type="button" class="text-button" id="sample-early">Earlier CSV</button><button type="button" class="text-button" id="sample-late">Later CSV</button>
+      </div>
+      <form id="comparison">
+        <fieldset>
+          <legend>Earlier inventory</legend>
+          <label class="drop" id="early-drop"><span>Choose or drop a file</span><input type="file" id="early" accept=".csv,.geojson,.json"><small id="early-filename">CSV or GeoJSON</small></label>
+          <div class="mapping" id="early-mapping" hidden></div>
+        </fieldset>
+        <fieldset>
+          <legend>Later inventory</legend>
+          <label class="drop" id="late-drop"><span>Choose or drop a file</span><input type="file" id="late" accept=".csv,.geojson,.json"><small id="late-filename">CSV or GeoJSON</small></label>
+          <div class="mapping" id="late-mapping" hidden></div>
+        </fieldset>
+        <label class="setting" for="threshold">Movement tolerance (metres)
+          <input id="threshold" type="number" min="0" step="any" value="20" required>
+        </label>
+        <label class="check"><input id="attributes" type="checkbox" checked> Check attribute edits</label>
+        <p class="feedback" id="feedback" role="status"></p>
+        <button type="submit" class="primary" id="run" disabled>Compare inventories</button>
+      </form>
+      <p class="privacy">Your files stay in this browser. Use WGS84 longitude and latitude and a stable ID in both files.</p>
+    </aside>
+    <section class="results" aria-labelledby="results-title">
+      <header class="result-header">
+        <div>
+          <h2 id="results-title">Inventory review</h2>
+          <p id="source" class="muted"></p>
+          <p id="case-note" class="muted" hidden>Pin edits between data sources. <a href="https://github.com/YangShuo0930/point-change-map/blob/main/docs/transit-case.md">Source and method</a></p>
+        </div>
+        <div class="actions">
+          <button type="button" class="secondary" id="export-csv">Export CSV</button>
+          <button type="button" class="secondary" id="export-geojson">Export GeoJSON</button>
+        </div>
+      </header>
+      <div class="totals" id="totals" aria-label="Filter by change type"></div>
+      <section class="plot" aria-labelledby="plot-title">
+        <div class="plot-head"><h3 id="plot-title">Location changes</h3><p>Scroll to zoom · Drag to pan</p></div>
+        <div class="plot-view">
+          <canvas id="map" tabindex="0" aria-label="Location plot. Use arrow keys to pan and plus or minus to zoom. The review table below lists all plotted records."></canvas>
+          <div class="map-controls" aria-label="Plot controls">
+            <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+            <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+            <button type="button" id="fit">Fit</button>
+          </div>
+        </div>
+        <p class="plot-note">Amber lines connect earlier and later coordinates.</p>
+      </section>
+      <section class="review" aria-labelledby="review-title">
+        <div class="review-head">
+          <div><h3 id="review-title">Review records</h3><p id="showing" class="muted" role="status"></p></div>
+          <input type="search" id="search" aria-label="Search by ID or name" placeholder="Search ID or name">
+        </div>
+        <div class="table-wrapper">
+          <table><thead><tr><th scope="col">Facility</th><th scope="col">Change</th><th scope="col">Distance</th><th scope="col">Fields edited</th></tr></thead>
+          <tbody id="table"></tbody></table>
+        </div>
+        <nav id="pager" aria-label="Record pages" hidden>
+          <button type="button" id="prev" class="secondary">Previous</button><span id="page-label"></span><button type="button" id="next" class="secondary">Next</button>
+        </nav>
+      </section>
+      <section class="inspection" id="inspection" aria-labelledby="inspection-title" hidden>
+        <header><h3 id="inspection-title"></h3><button type="button" class="text-button" id="clear">Clear selection</button></header>
+        <p id="coordinates" class="muted"></p>
+        <div class="table-wrapper">
+          <table><thead><tr><th scope="col">Field</th><th scope="col">Earlier value</th><th scope="col">Later value</th></tr></thead><tbody id="edits"></tbody></table>
+        </div>
+      </section>
+    </section>
+  </main>
+</body>
+</html>

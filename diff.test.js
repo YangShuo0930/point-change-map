@@ -15,3 +15,25 @@ test("supports empty collections and feature-level IDs",()=>{
  const input=pack(["x",0]);input.features[0].id=0;
  assert.equal(compare(input,input)[0].status,"Unchanged");
 });
+
+test("reports sheet edits independently from movement, preserving missing values",()=>{
+ const earlier=pack(["a",103],["b",104],["c",105]);
+ const later=pack(["a",103],["b",104.01],["c",105]);
+ earlier.features[0].properties={key:"a", open:null, name:"Old"};
+ later.features[0].properties={key:"a", name:"New"};
+ earlier.features[1].properties.open=true;
+ later.features[1].properties.open=false;
+ earlier.features[2].properties.info={a:1,b:[2,3]};
+ later.features[2].properties.info={b:[2,3],a:1};
+ const rows=compare(earlier,later,"key",20,true);
+ assert.deepEqual(rows.map(r=>r.status),["Edited","Moved","Unchanged"]);
+ assert.deepEqual(rows[0].edits,[{name:"open",previous:null,current:undefined},{name:"name",previous:"Old",current:"New"}]);
+ assert.equal(rows[1].edits.length,1);
+});
+test("exports a single GIS point layer and neutralizes CSV formula IDs",()=>{
+ const {changesGeoJSON,changesCsv}=require("./diff");
+ const rows=compare(pack(["=1+1",-10]),pack(["new",44]),"key");
+ assert.match(changesCsv(rows), /"'=1\+1","Removed"/);
+ assert.match(changesCsv(rows), /"-10"/);
+ assert.deepEqual(changesGeoJSON(rows).features.map(f=>f.geometry.coordinates),[[-10,0],[44,0]]);
+});
