@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Compare two versions of a facility list. Review moved points and edited fields, then export CSV or GeoJSON locally.">
   <title>Point Change Map · Compare facility inventories</title>
-  <link rel="stylesheet" href="style.css?v=1.0.1">
-  <script defer src="input.js?v=1.0.1"></script>
-  <script defer src="diff.js?v=1.0.1"></script>
-  <script defer src="map.js?v=1.0.1"></script>
-  <script defer src="demo.js?v=1.0.1"></script>
-  <script defer src="demo-transit.js?v=1.0.1"></script>
-  <script defer src="app.js?v=1.0.1"></script>
+  <link rel="stylesheet" href="style.css?v=1.1.0">
+  <script defer src="input.js?v=1.1.0"></script>
+  <script defer src="diff.js?v=1.1.0"></script>
+  <script defer src="map.js?v=1.1.0"></script>
+  <script defer src="demo.js?v=1.1.0"></script>
+  <script defer src="demo-transit.js?v=1.1.0"></script>
+  <script defer src="app.js?v=1.1.0"></script>
 </head>
 <body>
   <header class="masthead">
@@ -25,9 +25,31 @@
       <div class="demo-controls">
         <button type="button" class="secondary" id="demo">Facility sample</button>
         <button type="button" class="secondary" id="transit">Singapore rail case</button>
-        <button type="button" class="text-button" id="sample-early">Earlier CSV</button><button type="button" class="text-button" id="sample-late">Later CSV</button>
+        <div class="sample-files">
+          <button type="button" class="text-button" id="sample-early">Earlier CSV</button>
+          <button type="button" class="text-button" id="sample-late">Later CSV</button>
+        </div>
       </div>
       <form id="comparison">
+        <label class="setting" for="comparison-mode">Compare
+          <select id="comparison-mode">
+            <option value="both">Locations and attributes</option>
+            <option value="attributes">Attributes only</option>
+            <option value="positions">Locations only</option>
+          </select>
+        </label>
+        <label class="setting" for="threshold" id="threshold-setting">Movement tolerance (metres)
+          <input id="threshold" type="number" min="0" step="any" value="20" required>
+        </label>
+        <details class="attribute-picker" id="attribute-picker">
+          <summary>Fields to compare <span id="field-count" class="muted">All</span></summary>
+          <div class="field-actions">
+            <button type="button" class="text-button" id="all-fields">Compare all fields</button>
+            <button type="button" class="text-button" id="clear-fields">Clear selection</button>
+          </div>
+          <div id="field-list" class="field-list" role="group" aria-label="Attribute fields"></div>
+          <p class="muted" id="field-help">Compare fields by exact name. For example, skip an export timestamp to focus on changes to the facility.</p>
+        </details>
         <fieldset>
           <legend>Earlier inventory</legend>
           <label class="drop" id="early-drop"><span>Choose or drop a file</span><input type="file" id="early" accept=".csv,.geojson,.json"><small id="early-filename">CSV or GeoJSON</small></label>
@@ -38,10 +60,6 @@
           <label class="drop" id="late-drop"><span>Choose or drop a file</span><input type="file" id="late" accept=".csv,.geojson,.json"><small id="late-filename">CSV or GeoJSON</small></label>
           <div class="mapping" id="late-mapping" hidden></div>
         </fieldset>
-        <label class="setting" for="threshold">Movement tolerance (metres)
-          <input id="threshold" type="number" min="0" step="any" value="20" required>
-        </label>
-        <label class="check"><input id="attributes" type="checkbox" checked> Check attribute edits</label>
         <p class="feedback" id="feedback" role="status"></p>
         <button type="submit" class="primary" id="run" disabled>Compare inventories</button>
       </form>
@@ -52,11 +70,12 @@
         <div>
           <h2 id="results-title">Inventory review</h2>
           <p id="source" class="muted"></p>
+          <p id="criteria" class="muted"></p>
           <p id="case-note" class="muted" hidden>Pin edits between data sources. <a href="https://github.com/YangShuo0930/point-change-map/blob/main/docs/transit-case.md">Source and method</a></p>
         </div>
         <div class="actions">
-          <button type="button" class="secondary" id="export-csv">Export CSV</button>
-          <button type="button" class="secondary" id="export-geojson">Export GeoJSON</button>
+          <button type="button" class="secondary" id="export-csv" disabled>Export CSV</button>
+          <button type="button" class="secondary" id="export-geojson" disabled>Export GeoJSON</button>
         </div>
       </header>
       <div class="totals" id="totals" aria-label="Filter by change type"></div>
@@ -70,7 +89,7 @@
             <button type="button" id="fit">Fit</button>
           </div>
         </div>
-        <p class="plot-note">Amber lines connect earlier and later coordinates.</p>
+        <p class="plot-note" id="plot-note">Amber lines connect earlier and later coordinates.</p>
       </section>
       <section class="review" aria-labelledby="review-title">
         <div class="review-head">
@@ -78,7 +97,7 @@
           <input type="search" id="search" aria-label="Search by ID or name" placeholder="Search ID or name">
         </div>
         <div class="table-wrapper">
-          <table><thead><tr><th scope="col">Facility</th><th scope="col">Change</th><th scope="col">Distance</th><th scope="col">Fields edited</th></tr></thead>
+          <table><thead><tr><th scope="col">Facility</th><th scope="col">Change</th><th scope="col" id="distance-header">Distance</th><th scope="col">Fields edited</th></tr></thead>
           <tbody id="table"></tbody></table>
         </div>
         <nav id="pager" aria-label="Record pages" hidden>

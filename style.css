@@ -53,8 +53,18 @@ select, input[type=number], input[type=search] {
   border: 1px solid #aabbb0; background: #fcfefb; color: var(--ink);
   border-radius: 6px; padding: 7px; width: 100%; min-width: 0;
 }
-.check { display: flex; align-items: center; gap: 6px; font-size: .79rem; margin: 12px 0; }
-.check input { accent-color: var(--green); }
+.attribute-picker {
+  margin: 10px 0 13px; padding: 8px 9px; border: 1px solid var(--line);
+  border-radius: 6px; background: #f7faf6;
+}
+.attribute-picker summary { cursor: pointer; font-size: .8rem; font-weight: 700; }
+#field-count { float: right; padding-left: 5px; font-size: .75rem; font-weight: 500; }
+.field-actions { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 3px; }
+.field-list { display: grid; gap: 1px; max-height: 160px; overflow-y: auto; font-size: .77rem; }
+.field-list label { display: flex; align-items: start; gap: 6px; padding: 2px; overflow-wrap: anywhere; }
+.field-list input { accent-color: var(--green); flex: none; }
+#field-help { margin-top: 6px; font-size: .72rem; }
+#criteria { font-size: .77rem; }
 button { border-radius: 6px; padding: 8px 11px; font-size: .79rem; font-weight: 650; }
 .primary { background: var(--green); color: white; border: 1px solid var(--green); width: 100%; padding: 11px; }
 .primary:hover:enabled { background: #063b2d; }
@@ -71,6 +81,9 @@ button { border-radius: 6px; padding: 8px 11px; font-size: .79rem; font-weight: 
 .result-header { margin: 1px 0 16px; }
 .actions { display: flex; gap: 7px; flex-wrap: wrap; }
 .totals { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin-bottom: 12px; }
+@media (min-width: 771px) {
+  .totals[data-positions=false] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
 .stat {
   background: var(--surface); color: var(--ink); border: 1px solid var(--line);
   border-top: 3px solid var(--status, #113a2f); display: grid; text-align: left; gap: 3px; padding: clamp(6px, 1vw, 12px);

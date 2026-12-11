@@ -41,19 +41,30 @@ function equalValue(a, b) {
 }
 
 function compare(oldData, newData, field = "", threshold = 0, compareProperties = false) {
-  if (!Number.isFinite(threshold) || threshold < 0) throw new Error("Enter a non-negative distance.");
+  const options = compareProperties && typeof compareProperties === "object" ? compareProperties : null;
+  const comparePositions = options?.comparePositions ?? true;
+  const compareAttributes = options ? options.compareAttributes ?? false : Boolean(compareProperties);
+  const fields = options?.fields;
+  if (fields != null && (!Array.isArray(fields) || fields.some(name => typeof name !== "string"))) {
+    throw new Error("Expected a list of attribute field names.");
+  }
+  const selectedFields = fields == null ? null : new Set(fields);
+  if (comparePositions && (!Number.isFinite(threshold) || threshold < 0)) {
+    throw new Error("Enter a non-negative distance.");
+  }
   const earlier = indexPoints(oldData, field);
   const later = indexPoints(newData, field);
   return Array.from(new Set([...earlier.keys(), ...later.keys()]), id => {
     const before = earlier.get(id);
     const after = later.get(id);
-    const distance = before && after ? metres(before.coords, after.coords) : null;
+    const distance = comparePositions && before && after ? metres(before.coords, after.coords) : null;
     const edits = [];
-    if (before && after && compareProperties) {
+    if (before && after && compareAttributes) {
       const a = before.properties;
       const b = after.properties;
-      for (const name of new Set([...Object.keys(a), ...Object.keys(b)])) {
-        if (name === field) continue;
+      const names = selectedFields ?? new Set([...Object.keys(a), ...Object.keys(b)]);
+      for (const name of names) {
+        if (field && name === field) continue;
         const previous = Object.hasOwn(a, name) ? a[name] : undefined;
         const current = Object.hasOwn(b, name) ? b[name] : undefined;
         if (!equalValue(previous, current)) edits.push({ name, previous, current });
@@ -62,7 +73,7 @@ function compare(oldData, newData, field = "", threshold = 0, compareProperties 
     let status = "Unchanged";
     if (!before) status = "Added";
     else if (!after) status = "Removed";
-    else if (distance > threshold) status = "Moved";
+    else if (distance !== null && distance > threshold) status = "Moved";
     else if (edits.length) status = "Edited";
     return { id, status, before: before?.coords, after: after?.coords, distance,
       edits, properties: after?.properties ?? before?.properties };

@@ -11,6 +11,9 @@ let filter = "All";
 let selected = null;
 let page = 0;
 let stale = false;
+let compareLocations = true;
+let availableFields = [];
+let fieldSelection = null;
 const map = new ChangeMap(byId("map"), showSelection);
 
 function saveFile(name, text, mime) {
@@ -62,12 +65,12 @@ function renderTable() {
     button.onclick = () => showSelection(row.id, true);
     tr.insertCell().append(button);
     rowStatus(tr.insertCell(), row.status);
-    cell(tr, distanceText(row.distance));
+    if (compareLocations) cell(tr, distanceText(row.distance));
     cell(tr, row.edits.length || "—");
   }
   if (!visible.length) {
     const empty = cell(table.insertRow(), "No records match these filters.");
-    empty.colSpan = 4;
+    empty.colSpan = compareLocations ? 4 : 3;
   }
   byId("showing").textContent = visible.length ? (lower + 1) + "–" + upper + " of " + visible.length.toLocaleString("en") : "0 matching records";
   byId("pager").hidden = visible.length <= pageSize;
@@ -90,7 +93,9 @@ function showSelection(id, focus = false) {
     page = Math.floor(index / pageSize);
     byId("inspection-title").textContent = row.id + " · " + row.status;
     const pointText = p => p ? p.map(number => number.toFixed(5)).join(", ") : "—";
-    byId("coordinates").textContent = pointText(row.before) + " → " + pointText(row.after) + " (longitude, latitude)";
+    byId("coordinates").textContent = compareLocations
+      ? pointText(row.before) + " → " + pointText(row.after) + " (longitude, latitude)"
+      : "Map reference " + pointText(row.after ?? row.before) + " (longitude, latitude)";
     byId("edits").replaceChildren();
     for (const edit of row.edits) {
       const tr = byId("edits").insertRow();
@@ -124,17 +129,36 @@ function updateExports() {
   byId("export-geojson").disabled = !canExport;
 }
 
-function present(result, source) {
+function present(result, source, options) {
   rows = result;
   filter = "All";
   stale = false;
+  compareLocations = options.comparePositions;
   byId("source").textContent = source;
+  const statusText = byId("comparison-mode").selectedOptions[0].textContent;
+  const fields = options.fields;
+  let fieldText = "";
+  if (options.compareAttributes) {
+    if (fields === null) fieldText = " · All attribute fields";
+    else {
+      fieldText = " · " + fields.slice(0, 3).map(field => field || "(unnamed field)").join(", ");
+      if (fields.length > 3) fieldText += " +" + (fields.length - 3) + " more";
+    }
+  }
+  byId("criteria").textContent = statusText + fieldText +
+    (compareLocations ? " · " + byId("threshold").value + " m tolerance" : "");
+  byId("distance-header").hidden = !compareLocations;
+  byId("plot-note").textContent = compareLocations
+    ? "Amber lines connect earlier and later coordinates."
+    : "The map shows record locations for reference.";
   byId("search").value = "";
   const counts = Object.fromEntries(allStatuses.map(status => [status, 0]));
   for (const row of rows) counts[row.status]++;
   const controls = byId("totals");
   controls.replaceChildren();
-  for (const status of ["All", ...allStatuses]) {
+  controls.dataset.positions = compareLocations;
+  const statuses = compareLocations ? allStatuses : allStatuses.filter(status => status !== "Moved");
+  for (const status of ["All", ...statuses]) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "stat";
@@ -157,6 +181,76 @@ function markPending(message = "") {
   byId("run").disabled = !files.early.dataset || !files.late.dataset;
 }
 
+function comparisonSettingsChanged() {
+  markPending("Compare again to apply the new settings.");
+}
+
+function mappingFor(slot) {
+  return {
+    idField: byId(slot + "-id")?.value,
+    longitudeField: byId(slot + "-longitude")?.value,
+    latitudeField: byId(slot + "-latitude")?.value
+  };
+}
+
+function updateFieldSelection() {
+  const count = fieldSelection === null ? availableFields.length : fieldSelection.size;
+  byId("field-count").textContent = count + " of " + availableFields.length;
+  byId("all-fields").disabled = !availableFields.length || fieldSelection === null;
+  byId("clear-fields").disabled = count === 0;
+  for (const input of byId("field-list").querySelectorAll("input")) {
+    input.checked = fieldSelection === null || fieldSelection.has(input.value);
+  }
+}
+
+function renderFieldPicker() {
+  const list = byId("field-list");
+  list.replaceChildren();
+  if (!files.early.dataset || !files.late.dataset) {
+    availableFields = [];
+    byId("attribute-picker").hidden = true;
+    updateFieldSelection();
+    return;
+  }
+  const names = new Set();
+  for (const slot of ["early", "late"]) {
+    const columns = new Set(Object.values(mappingFor(slot)).filter(Boolean));
+    for (const name of files[slot].dataset.fields) {
+      if (!columns.has(name)) names.add(name);
+    }
+  }
+  availableFields = [...names].sort((a, b) => a.localeCompare(b, "en"));
+  if (fieldSelection !== null) {
+    fieldSelection = new Set(availableFields.filter(name => fieldSelection.has(name)));
+  }
+  for (const name of availableFields) {
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.value = name;
+    input.onchange = () => {
+      fieldSelection ??= new Set(availableFields);
+      if (input.checked) fieldSelection.add(name);
+      else fieldSelection.delete(name);
+      if (fieldSelection.size === availableFields.length) fieldSelection = null;
+      updateFieldSelection();
+      comparisonSettingsChanged();
+    };
+    label.append(input, name || "(unnamed field)");
+    list.append(label);
+  }
+  if (!availableFields.length) list.textContent = "These files have no attribute fields to compare.";
+  byId("attribute-picker").hidden = byId("comparison-mode").value === "positions";
+  updateFieldSelection();
+}
+
+function updateModeControls() {
+  const mode = byId("comparison-mode").value;
+  byId("threshold-setting").hidden = mode === "attributes";
+  byId("threshold").disabled = mode === "attributes";
+  byId("attribute-picker").hidden = mode === "positions" || !files.early.dataset || !files.late.dataset;
+}
+
 function renderMapping(slot, data) {
   const mount = byId(slot + "-mapping");
   mount.replaceChildren();
@@ -171,7 +265,10 @@ function renderMapping(slot, data) {
     select.add(new Option(placeholder, ""));
     for (const field of data.fields) select.add(new Option(field, field));
     select.value = data.fields.find(field => candidates.includes(field.toLowerCase())) ?? "";
-    select.onchange = () => markPending("Compare again to apply the new settings.");
+    select.onchange = () => {
+      renderFieldPicker();
+      comparisonSettingsChanged();
+    };
     wrapper.append(label, select);
     mount.append(wrapper);
   }
@@ -187,7 +284,9 @@ async function loadFile(slot, file) {
   const entry = files[slot];
   const request = ++entry.request;
   entry.dataset = null;
+  fieldSelection = null;
   renderMapping(slot, null);
+  renderFieldPicker();
   byId(slot + "-filename").textContent = file?.name ?? "CSV or GeoJSON";
   markPending(file ? "Reading " + file.name + "…" : "");
   if (!file) return;
@@ -199,6 +298,7 @@ async function loadFile(slot, file) {
     entry.name = file.name;
     byId(slot + "-filename").textContent = file.name + " · " + data.count.toLocaleString("en") + " points";
     renderMapping(slot, data);
+    renderFieldPicker();
     markPending(files.early.dataset && files.late.dataset ? "Files ready. Compare to review their changes." : "Choose the other inventory.");
   } catch (error) {
     if (entry.request === request) markPending(file.name + " · " + error.message);
@@ -208,11 +308,7 @@ async function loadFile(slot, file) {
 function mapped(slot) {
   const file = files[slot];
   try {
-    return FacilityInput.normalize(file.dataset, {
-      idField: byId(slot + "-id").value,
-      longitudeField: byId(slot + "-longitude")?.value,
-      latitudeField: byId(slot + "-latitude")?.value
-    });
+    return FacilityInput.normalize(file.dataset, mappingFor(slot));
   } catch (error) {
     throw new Error(file.name + " · " + error.message);
   }
@@ -237,16 +333,29 @@ function loadDemo(key = "facilities") {
     renderMapping(slot, files[slot].dataset);
   }
   byId("threshold").value = 20;
-  byId("attributes").checked = true;
+  byId("comparison-mode").value = "both";
+  byId("attribute-picker").open = false;
+  fieldSelection = null;
+  updateModeControls();
+  renderFieldPicker();
   runComparison();
 }
 
 function runComparison() {
   try {
-    const result = compare(mapped("early"), mapped("late"), "", byId("threshold").valueAsNumber, byId("attributes").checked);
+    const mode = byId("comparison-mode").value;
+    const options = {
+      comparePositions: mode !== "attributes",
+      compareAttributes: mode !== "positions",
+      fields: fieldSelection === null ? null : [...fieldSelection]
+    };
+    if (options.compareAttributes && options.fields?.length === 0 && availableFields.length) {
+      throw new Error("Select at least one field to compare, or choose Locations only.");
+    }
+    const result = compare(mapped("early"), mapped("late"), "", byId("threshold").valueAsNumber, options);
     const demo = ["early", "late"].every(slot => files[slot].sample === files[slot].dataset);
     const names = files.early.name + " → " + files.late.name;
-    present(result, (demo ? activeSample.label + " · " : names + " · ") + byId("threshold").value + " m tolerance");
+    present(result, demo ? activeSample.label : names, options);
     byId("case-note").hidden = !(demo && activeSample === samples.transit);
     byId("feedback").textContent = "";
     byId("run").disabled = false;
@@ -269,9 +378,21 @@ for (const slot of ["early", "late"]) {
   };
 }
 byId("comparison").onsubmit = event => { event.preventDefault(); runComparison(); };
-for (const setting of ["attributes", "threshold"]) {
-  byId(setting).oninput = () => markPending("Compare again to apply the new settings.");
-}
+byId("comparison-mode").onchange = () => {
+  updateModeControls();
+  comparisonSettingsChanged();
+};
+byId("threshold").oninput = comparisonSettingsChanged;
+byId("all-fields").onclick = () => {
+  fieldSelection = null;
+  updateFieldSelection();
+  comparisonSettingsChanged();
+};
+byId("clear-fields").onclick = () => {
+  fieldSelection = new Set();
+  updateFieldSelection();
+  comparisonSettingsChanged();
+};
 byId("demo").onclick = () => loadDemo();
 byId("transit").onclick = () => loadDemo("transit");
 byId("sample-early").onclick = () => saveFile("sample-early.csv", activeSample.pair[0], "text/csv;charset=utf-8");
